@@ -380,7 +380,7 @@ fun EditScreen(vm: MainViewModel, onBack: () -> Unit, onEditPreset: () -> Unit) 
                         FilterChip(
                             selected = vm.selectedPreset?.id == pr.id,
                             onClick = { vm.selectedPresetId = pr.id },
-                            label = { Text("প্রিসেট: " + pr.name.ifBlank { "নামহীন" }) },
+                            label = { Text("প্রিসেট: " + (if (pr.textBox != null) "▭ " else "🖼 ") + pr.name.ifBlank { "নামহীন" }) },
                         )
                     }
                 }

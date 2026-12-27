@@ -247,6 +247,22 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
             }
             if (useBox) {
                 TextBoxEditor(tb) { tb = it }
+                Text("ফ্রেম / লোগো (ঐচ্ছিক)", fontWeight = FontWeight.Bold)
+                Text(
+                    "চাইলে লেখা ছাড়া একটা PNG ফ্রেম বা লোগো দিন (যেমন শুধু লোগোর লাইন)। এটা ভিডিওর নিচে পুরো সময় থাকবে, আর হেডিং টেক্সট বক্স আলাদা বসবে। ফ্রেমের ওপরে বক্স তুলতে ওপরের \"নিচ থেকে উচ্চতা\" স্লাইডার বাড়ান।",
+                    color = Color.Gray, fontSize = 12.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("১৬:৯ ফ্রেম ${if (wide != null) "✓" else ""}") })
+                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("১:১ ফ্রেম ${if (square != null) "✓" else ""}") })
+                }
+                key(tab) {
+                    if (tab == 0) {
+                        VariantEditor(vm, if (wide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", wide, onRemove = { wide?.let { vm.store.discardImage(it) }; wide = null }) { wide = it }
+                    } else {
+                        VariantEditor(vm, if (square == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", square, onRemove = { square?.let { vm.store.discardImage(it) }; square = null }) { square = it }
+                    }
+                }
             } else {
             Text(
                     "১৬:৯ ও ১:১ এর যেকোনো একটা বা দুইটা ছবিই দিতে পারেন। যে সাইজের ছবি নেই, সেখানে কাছাকাছি অনুপাতের ছবিটা ব্যবহার হবে। প্রতিটা ছবির হেডিং বক্স ও ফন্ট সেটিং আলাদা।",
@@ -498,7 +514,7 @@ fun ImportScreen(vm: MainViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
                             FilterChip(
                                 selected = vm.exportPresets().any { it.id == p.id } || (vm.exportPresets().isEmpty() && preset?.id == p.id),
                                 onClick = { vm.togglePreset(p.id) },
-                                label = { Text(p.name.ifBlank { "নামহীন" }) },
+                                label = { Text((if (p.textBox != null) "▭ " else "🖼 ") + p.name.ifBlank { "নামহীন" }) },
                             )
                         }
                     }
@@ -617,7 +633,7 @@ fun ImportScreen(vm: MainViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
                 val sizePresets = vm.exportPresets().ifEmpty { listOfNotNull(preset) }
                 sizePresets.forEachIndexed { pi, p ->
                     Text(
-                        "p${(pi + 1).bn()} • " + p.name.ifBlank { "নামহীন" },
+                        "p${(pi + 1).bn()} • " + (if (p.textBox != null) "▭ " else "🖼 ") + p.name.ifBlank { "নামহীন" },
                         color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -782,7 +798,7 @@ private fun TextBoxEditor(tb: TextBoxStyle, onChange: (TextBoxStyle) -> Unit) {
     Text("বক্স স্বচ্ছতা: ${(tb.bgAlpha * 100).toInt().bn()}% গাঢ়", fontSize = 13.sp)
     Slider(value = tb.bgAlpha, onValueChange = { onChange(tb.copy(bgAlpha = it)) }, valueRange = 0.2f..1f)
     Text("নিচ থেকে উচ্চতা (সব সাইজে)", fontSize = 13.sp)
-    Slider(value = tb.bottomShift, onValueChange = { onChange(tb.copy(bottomShift = it)) }, valueRange = -0.06f..0.25f)
+    Slider(value = tb.bottomShift, onValueChange = { onChange(tb.copy(bottomShift = it)) }, valueRange = -0.06f..0.4f)
     Text("বক্সের জায়গা / লেখার এলাইন", fontWeight = FontWeight.Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = tb.align == ALIGN_LEFT, onClick = { onChange(tb.copy(align = ALIGN_LEFT)) }, label = { Text("বাম") })

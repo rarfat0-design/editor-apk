@@ -81,7 +81,10 @@ fun Preset.variantFor(w: Int, h: Int): Variant? {
     textBox?.let { tb ->
         val bottomEdge = 1f - tbBottomFrac(w, h) - tb.bottomShift
         val top = (bottomEdge - 3.5f * tbSize(w, h, tb) / h).coerceIn(0.2f, 0.9f)
-        return Variant("", 1, 1, 0f, top, 1f, bottomEdge, HeadingAnim.FADE, tb.textColor, tb.align, false, tb = tb)
+        // ঐচ্ছিক ফ্রেম/লোগো ছবি (লেখা ছাড়া), টেক্সট বক্সের সাথে নিচে বসে
+        val fr = listOfNotNull(wide, square).minByOrNull { abs(ln((it.imgW.toFloat() / it.imgH) / (w.toFloat() / h))) }
+        return if (fr != null) Variant(fr.imagePath, fr.imgW, fr.imgH, 0f, top, 1f, bottomEdge, HeadingAnim.FADE, tb.textColor, tb.align, false, tb = tb)
+        else Variant("", 1, 1, 0f, top, 1f, bottomEdge, HeadingAnim.FADE, tb.textColor, tb.align, false, tb = tb)
     }
     val target = w.toFloat() / h
     return listOfNotNull(wide, square).minByOrNull { abs(ln((it.imgW.toFloat() / it.imgH) / target)) }

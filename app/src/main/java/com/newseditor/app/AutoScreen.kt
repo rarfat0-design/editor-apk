@@ -73,7 +73,7 @@ fun AutoScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit) {
                         FilterChip(
                             selected = vm.selectedPreset?.id == p.id,
                             onClick = { vm.selectedPresetId = p.id },
-                            label = { Text(p.name) },
+                            label = { Text((if (p.textBox != null) "▭ " else "🖼 ") + p.name) },
                         )
                     }
                 }

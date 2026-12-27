@@ -71,7 +71,7 @@ class HeadingOverlay(
     private var last: Bitmap? = null
     private var lastKey = Long.MIN_VALUE
 
-    private val design: Bitmap? = if (preset.tb != null) null else DesignCache.get(preset.imagePath, w)
+    private val design: Bitmap? = if (preset.imagePath.isEmpty()) null else DesignCache.get(preset.imagePath, w)
     private val typeface: Typeface =
         ResourcesCompat.getFont(ctx, R.font.notoserifbengali_black) ?: Typeface.DEFAULT_BOLD
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -176,7 +176,11 @@ class HeadingOverlay(
 
     private fun drawFrame(c: Canvas, seg: Segment?, rel: Long) {
         c.drawColor(0, PorterDuff.Mode.CLEAR)
-        preset.tb?.let { drawTextBox(c, it, seg, rel); return }
+        preset.tb?.let {
+            design?.let { d -> c.drawBitmap(d, null, dst, paint) }
+            drawTextBox(c, it, seg, rel)
+            return
+        }
         design?.let { c.drawBitmap(it, null, dst, paint) }
         if (seg == null) return
 
