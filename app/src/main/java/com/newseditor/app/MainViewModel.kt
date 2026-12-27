@@ -79,8 +79,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var exporter: Exporter? = null
 
+    /** মেইন ও টেক্সট স্টাইল আলাদা করে ভাগ করা প্রিসেট তালিকা (বাছাই/এক্সপোর্টের জন্য) */
+    val styled: List<Preset> get() = presets.flatMap { it.expandStyles() }
     val selectedPreset: Preset?
-        get() = presets.firstOrNull { it.id == selectedPresetId } ?: presets.firstOrNull()
+        get() = styled.firstOrNull { it.id == selectedPresetId } ?: styled.firstOrNull()
 
     val totalUs: Long get() = clips.sumOf { it.effectiveUs }
 
@@ -354,11 +356,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var presetsTouched = false
 
     fun exportPresets(): List<Preset> =
-        if (!presetsTouched) presets.take(2) else presets.filter { it.id in exportPresetIds }
+        if (!presetsTouched) styled.take(2) else styled.filter { it.id in exportPresetIds }
 
     fun togglePreset(id: String) {
         if (!presetsTouched) {
-            exportPresetIds.clear(); exportPresetIds.addAll(presets.take(2).map { it.id })
+            exportPresetIds.clear(); exportPresetIds.addAll(styled.take(2).map { it.id })
             presetsTouched = true
         }
         if (id in exportPresetIds) exportPresetIds.remove(id) else exportPresetIds.add(id)

@@ -373,10 +373,10 @@ fun EditScreen(vm: MainViewModel, onBack: () -> Unit, onEditPreset: () -> Unit) 
 
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // ---------- প্রিভিউ ----------
-            if (vm.presets.size > 1) {
+            if (vm.styled.size > 1) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(vm.presets.size) { i ->
-                        val pr = vm.presets[i]
+                    items(vm.styled.size) { i ->
+                        val pr = vm.styled[i]
                         FilterChip(
                             selected = vm.selectedPreset?.id == pr.id,
                             onClick = { vm.selectedPresetId = pr.id },

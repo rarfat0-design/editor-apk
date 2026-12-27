@@ -65,11 +65,11 @@ fun AutoScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit) {
                 color = Color.Gray, fontSize = 13.sp,
             )
 
-            if (vm.presets.isNotEmpty()) {
+            if (vm.styled.isNotEmpty()) {
                 Text("প্রিসেট", fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(vm.presets.size) { i ->
-                        val p = vm.presets[i]
+                    items(vm.styled.size) { i ->
+                        val p = vm.styled[i]
                         FilterChip(
                             selected = vm.selectedPreset?.id == p.id,
                             onClick = { vm.selectedPresetId = p.id },

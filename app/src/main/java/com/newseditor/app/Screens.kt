@@ -163,13 +163,14 @@ fun PresetListScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, o
                         }
                         Box(Modifier.size(width = 110.dp, height = 70.dp).background(Color(0xFF3A3A3A))) {
                             thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
-                            if (p.textBox != null) Text("▭ টেক্সট বক্স", color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
+                            if (p.textBox != null && first == null) Text("▭ টেক্সট বক্স", color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(p.name.ifBlank { "নামহীন" }, fontWeight = FontWeight.Bold)
                             val sizes = listOfNotNull(if (p.wide != null) "১৬:৯" else null, if (p.square != null) "১:১" else null)
                             Text(
-                                if (p.textBox != null) "টেক্সট বক্স হেডিং (সব সাইজে নিজে মানায়)" else "${sizes.joinToString(" + ")} • ${first?.anim?.label ?: ""}",
+                                (if (sizes.isNotEmpty()) "🖼 মেইন: ${sizes.joinToString(" + ")} • ${first?.anim?.label ?: ""}" else "") +
+                                    (if (p.textBox != null) (if (sizes.isNotEmpty()) "\n" else "") + "▭ টেক্সট বক্স হেডিংও আছে" else ""),
                                 color = Color.Gray,
                             )
                         }
@@ -200,7 +201,10 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
     var square by remember { mutableStateOf(existing?.square) }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var tb by remember { mutableStateOf(existing?.textBox ?: TextBoxStyle()) }
-    var useBox by remember { mutableStateOf(existing?.textBox != null) }
+    var useBox by remember { mutableStateOf(existing != null && existing.wide == null && existing.square == null && existing.textBox != null) }
+    var hasBox by remember { mutableStateOf(existing?.textBox != null) }
+    var boxWide by remember { mutableStateOf(existing?.boxWide) }
+    var boxSquare by remember { mutableStateOf(existing?.boxSquare) }
     var tab by remember { mutableIntStateOf(0) }
     val ctxEd = LocalContext.current
     val scopeEd = rememberCoroutineScope()
@@ -229,6 +233,8 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
         onDispose {
             wide?.let { vm.store.discardImage(it) }
             square?.let { vm.store.discardImage(it) }
+            boxWide?.let { vm.store.discardImage(it) }
+            boxSquare?.let { vm.store.discardImage(it) }
             if (!savedOk && outroPath != null && outroPath != existing?.outroPath) java.io.File(outroPath!!).delete()
         }
     }
@@ -240,31 +246,37 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                 value = name, onValueChange = { name = it },
                 label = { Text("প্রিসেটের নাম") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
-            Text("হেডিং স্টাইল", fontWeight = FontWeight.Bold)
+            Text("একটা প্রিসেটে দুই ধরনের হেডিং রাখা যায়, প্রতিটার ফ্রেম আলাদা। এক্সপোর্টের সময় প্রিসেট বাছার তালিকায় দুটোই আলাদা চিপে আসবে (🖼 মেইন, ▭ টেক্সট)। একাধিক হেডিং একটার পর একটা আগের মতোই আসবে।", color = Color.Gray, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !useBox, onClick = { useBox = false }, label = { Text("🖼 ছবির ফ্রেম") })
-                FilterChip(selected = useBox, onClick = { useBox = true }, label = { Text("▭ টেক্সট বক্স") })
+                FilterChip(selected = !useBox, onClick = { useBox = false }, label = { Text("🖼 মেইন") })
+                FilterChip(selected = useBox, onClick = { useBox = true }, label = { Text("▭ টেক্সট বক্স ${if (hasBox) "✓" else ""}") })
             }
             if (useBox) {
-                TextBoxEditor(tb) { tb = it }
-                Text("ফ্রেম / লোগো (ঐচ্ছিক)", fontWeight = FontWeight.Bold)
-                Text(
-                    "চাইলে লেখা ছাড়া একটা PNG ফ্রেম বা লোগো দিন (যেমন শুধু লোগোর লাইন)। এটা ভিডিওর নিচে পুরো সময় থাকবে, আর হেডিং টেক্সট বক্স আলাদা বসবে। ফ্রেমের ওপরে বক্স তুলতে ওপরের \"নিচ থেকে উচ্চতা\" স্লাইডার বাড়ান।",
-                    color = Color.Gray, fontSize = 12.sp,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("১৬:৯ ফ্রেম ${if (wide != null) "✓" else ""}") })
-                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("১:১ ফ্রেম ${if (square != null) "✓" else ""}") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("এই প্রিসেটে টেক্সট বক্স স্টাইল থাকবে", Modifier.weight(1f))
+                    Switch(checked = hasBox, onCheckedChange = { hasBox = it })
                 }
-                key(tab) {
-                    if (tab == 0) {
-                        VariantEditor(vm, if (wide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", wide, onRemove = { wide?.let { vm.store.discardImage(it) }; wide = null }) { wide = it }
-                    } else {
-                        VariantEditor(vm, if (square == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", square, onRemove = { square?.let { vm.store.discardImage(it) }; square = null }) { square = it }
+                if (hasBox) {
+                    TextBoxEditor(tb) { tb = it }
+                    Text("টেক্সট বক্সের ফ্রেম / লোগো (ঐচ্ছিক)", fontWeight = FontWeight.Bold)
+                    Text(
+                        "লেখা ছাড়া একটা PNG ফ্রেম বা লোগো দিন (যেমন শুধু লোগোর লাইন)। এটা ভিডিওর নিচে পুরো সময় থাকবে, হেডিং টেক্সট বক্স আলাদা বসবে। বক্স ফ্রেমের ওপরে তুলতে ওপরের \"নিচ থেকে উচ্চতা\" স্লাইডার বাড়ান। এটা মেইন ফ্রেম থেকে সম্পূর্ণ আলাদা।",
+                        color = Color.Gray, fontSize = 12.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("১৬:৯ ফ্রেম ${if (boxWide != null) "✓" else ""}") })
+                        FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("১:১ ফ্রেম ${if (boxSquare != null) "✓" else ""}") })
+                    }
+                    key(tab, "box") {
+                        if (tab == 0) {
+                            VariantEditor(vm, if (boxWide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", boxWide, onRemove = { boxWide?.let { vm.store.discardImage(it) }; boxWide = null }) { boxWide = it }
+                        } else {
+                            VariantEditor(vm, if (boxSquare == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", boxSquare, onRemove = { boxSquare?.let { vm.store.discardImage(it) }; boxSquare = null }) { boxSquare = it }
+                        }
                     }
                 }
             } else {
-            Text(
+                Text(
                     "১৬:৯ ও ১:১ এর যেকোনো একটা বা দুইটা ছবিই দিতে পারেন। যে সাইজের ছবি নেই, সেখানে কাছাকাছি অনুপাতের ছবিটা ব্যবহার হবে। প্রতিটা ছবির হেডিং বক্স ও ফন্ট সেটিং আলাদা।",
                     color = Color.Gray,
                 )
@@ -272,7 +284,7 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                     FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("১৬:৯ ${if (wide != null) "✓" else ""}") })
                     FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("১:১ ${if (square != null) "✓" else ""}") })
                 }
-                key(tab) {
+                key(tab, "main") {
                     if (tab == 0) {
                         VariantEditor(vm, if (wide == null) "১৬:৯ ছবি (PNG) বাছুন" else "১৬:৯ ছবি বদলান", wide, onRemove = { wide?.let { vm.store.discardImage(it) }; wide = null }) { wide = it }
                     } else {
@@ -305,7 +317,7 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                 onClick = {
                     val w = wide
                     val sq = square
-                    if (useBox || w != null || sq != null) {
+                    if (hasBox || w != null || sq != null) {
                         val oldOutro = existing?.outroPath
                         vm.savePreset(
                             Preset(
@@ -313,7 +325,8 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                                 name.ifBlank { "প্রিসেট" }, w, sq,
                                 existing?.createdAt ?: System.currentTimeMillis(),
                                 outroPath, outroName, outroDur,
-                                if (useBox) tb else null,
+                                if (hasBox) tb else null,
+                                if (hasBox) boxWide else null, if (hasBox) boxSquare else null,
                             ),
                         )
                         savedOk = true
@@ -321,10 +334,10 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                         onClose()
                     }
                 },
-                enabled = useBox || wide != null || square != null,
+                enabled = hasBox || wide != null || square != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("প্রিসেট সেভ করুন") }
-            if (!useBox && wide == null && square == null) {
+            if (!hasBox && wide == null && square == null) {
                 Text("সেভ করতে অন্তত একটা ছবি লাগবে", color = Color.Gray, fontSize = 12.sp)
             }
         }
@@ -506,11 +519,11 @@ fun ImportScreen(vm: MainViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text("প্রিসেট", fontWeight = FontWeight.Bold)
-                if (vm.presets.isEmpty()) {
+                if (vm.styled.isEmpty()) {
                     Text("আগে ‘প্রিসেট’ অপশন থেকে একটা প্রিসেট বানান", color = Accent)
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        items(vm.presets, key = { it.id }) { p ->
+                        items(vm.styled, key = { it.id }) { p ->
                             FilterChip(
                                 selected = vm.exportPresets().any { it.id == p.id } || (vm.exportPresets().isEmpty() && preset?.id == p.id),
                                 onClick = { vm.togglePreset(p.id) },

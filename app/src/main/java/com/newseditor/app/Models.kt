@@ -74,7 +74,18 @@ data class Preset(
     val outroDurUs: Long = 0L,
     /** null না হলে এই প্রিসেটের হেডিং ছবির ফ্রেম নয়, টেক্সট বক্স স্টাইলে বসে */
     val textBox: TextBoxStyle? = null,
+    /** টেক্সট বক্স স্টাইলের নিজস্ব ফ্রেম/লোগো ছবি (মেইন ফ্রেম থেকে আলাদা) */
+    val boxWide: Variant? = null,
+    val boxSquare: Variant? = null,
 )
+
+/** মেইন ও টেক্সট বক্স, দুই স্টাইলকে আলাদা প্রিসেট হিসেবে ভাগ করে (এক্সপোর্ট বাছাইয়ের জন্য) */
+fun Preset.expandStyles(): List<Preset> {
+    val out = ArrayList<Preset>()
+    if (wide != null || square != null || textBox == null) out += copy(textBox = null, boxWide = null, boxSquare = null)
+    if (textBox != null) out += copy(id = "$id~t", name = "$name (টেক্সট)", wide = boxWide, square = boxSquare, boxWide = null, boxSquare = null)
+    return out
+}
 
 /** টার্গেট সাইজের অনুপাতের সবচেয়ে কাছের ছবিটা বেছে নেয় */
 fun Preset.variantFor(w: Int, h: Int): Variant? {
@@ -175,7 +186,9 @@ class PresetStore(private val ctx: Context) {
             .filter { p ->
                 (p.textBox != null || p.wide != null || p.square != null) &&
                     (p.wide == null || File(p.wide.imagePath).exists()) &&
-                    (p.square == null || File(p.square.imagePath).exists())
+                    (p.square == null || File(p.square.imagePath).exists()) &&
+                    (p.boxWide == null || File(p.boxWide.imagePath).exists()) &&
+                    (p.boxSquare == null || File(p.boxSquare.imagePath).exists())
             }
             .sortedByDescending { it.createdAt }
 
@@ -208,6 +221,8 @@ class PresetStore(private val ctx: Context) {
         File(dir, "${p.id}.json").delete()
         p.wide?.let { File(it.imagePath).delete() }
         p.square?.let { File(it.imagePath).delete() }
+        p.boxWide?.let { File(it.imagePath).delete() }
+        p.boxSquare?.let { File(it.imagePath).delete() }
         p.outroPath?.let { File(it).delete() }
     }
 
@@ -241,7 +256,10 @@ class PresetStore(private val ctx: Context) {
 
     /** কোনো সেভ করা প্রিসেট যে ছবি ব্যবহার করছে না, সেটা মুছে ফেলে */
     fun discardImage(v: Variant) {
-        val used = list().any { it.wide?.imagePath == v.imagePath || it.square?.imagePath == v.imagePath }
+        val used = list().any {
+            it.wide?.imagePath == v.imagePath || it.square?.imagePath == v.imagePath ||
+                it.boxWide?.imagePath == v.imagePath || it.boxSquare?.imagePath == v.imagePath
+        }
         if (!used) File(v.imagePath).delete()
     }
 
@@ -268,6 +286,9 @@ class PresetStore(private val ctx: Context) {
         put("id", p.id); put("name", p.name); put("createdAt", p.createdAt)
         p.wide?.let { put("wide", vToJson(it)) }
         p.square?.let { put("square", vToJson(it)) }
+        p.boxWide?.let { put("boxWide", vToJson(it)) }
+        p.boxSquare?.let { put("boxSquare", vToJson(it)) }
+        put("v2", true)
         p.textBox?.let { t ->
             put("tb", JSONObject().apply {
                 put("bg", t.bgColor); put("alpha", t.bgAlpha.toDouble()); put("fg", t.textColor)
@@ -278,22 +299,29 @@ class PresetStore(private val ctx: Context) {
         p.outroPath?.let { put("outroPath", it); put("outroName", p.outroName); put("outroDurUs", p.outroDurUs) }
     }
 
-    private fun fromJson(o: JSONObject) = Preset(
-        o.getString("id"), o.getString("name"),
-        o.optJSONObject("wide")?.let { vFromJson(it) },
-        o.optJSONObject("square")?.let { vFromJson(it) },
-        o.getLong("createdAt"),
-        o.optString("outroPath", "").takeIf { it.isNotEmpty() && File(it).exists() },
-        o.optString("outroName", ""),
-        o.optLong("outroDurUs", 0L),
-        o.optJSONObject("tb")?.let { t ->
+    private fun fromJson(o: JSONObject): Preset {
+        val tb = o.optJSONObject("tb")?.let { t ->
             TextBoxStyle(
                 t.optInt("bg", 0xFF000000.toInt()), t.optDouble("alpha", 0.85).toFloat(), t.optInt("fg", 0xFFFFFFFF.toInt()),
                 t.optDouble("size", 1.0).toFloat(), t.optDouble("width", 1.0).toFloat(),
                 t.optDouble("shift", 0.0).toFloat(), t.optInt("align", ALIGN_LEFT), t.optBoolean("bold", false),
             )
-        },
-    )
+        }
+        var wide = o.optJSONObject("wide")?.let { vFromJson(it) }
+        var square = o.optJSONObject("square")?.let { vFromJson(it) }
+        var bw = o.optJSONObject("boxWide")?.let { vFromJson(it) }
+        var bs = o.optJSONObject("boxSquare")?.let { vFromJson(it) }
+        // আগের সংস্করণে টেক্সট বক্স প্রিসেটের ছবিগুলো ছিল বক্সের ফ্রেম
+        if (tb != null && !o.optBoolean("v2", false)) { bw = wide; bs = square; wide = null; square = null }
+        return Preset(
+            o.getString("id"), o.getString("name"), wide, square,
+            o.getLong("createdAt"),
+            o.optString("outroPath", "").takeIf { it.isNotEmpty() && File(it).exists() },
+            o.optString("outroName", ""),
+            o.optLong("outroDurUs", 0L),
+            tb, bw, bs,
+        )
+    }
 }
 
 fun Int.bn(): String = toString().map { if (it in '0'..'9') '০' + (it - '0') else it }.joinToString("")
