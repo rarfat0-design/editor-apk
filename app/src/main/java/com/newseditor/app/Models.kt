@@ -59,6 +59,14 @@ data class TextBoxStyle(
     val bottomShift: Float = 0f,
     val align: Int = ALIGN_LEFT,
     val bold: Boolean = false,
+    /** ০ = ফোনের সাধারণ, ১ = হিন্দ সিলিগুড়ি বোল্ড (শক্ত, প্রফেশনাল), ২ = নোটো সেরিফ ব্ল্যাক, ৩ = নিজের ফন্ট (fontPath) */
+    val font: Int = 1,
+    val fontPath: String? = null,
+    /** ৩ লাইন হলে ১ম কালো, ২য় লাল (সাদা লেখা), ৩য় সাদা (কালো লেখা) */
+    val multiColor: Boolean = true,
+    val anim: HeadingAnim = HeadingAnim.FADE,
+    /** ফ্রেমের চওড়ার ভগ্নাংশ হিসেবে ডানে/বামে সরানো */
+    val offX: Float = 0f,
 )
 
 /** একটা প্রিসেটে ১৬:৯ আর ১:১ ছবির যেকোনো একটা বা দুইটাই থাকতে পারে */
@@ -94,8 +102,8 @@ fun Preset.variantFor(w: Int, h: Int): Variant? {
         val top = (bottomEdge - 3.5f * tbSize(w, h, tb) / h).coerceIn(0.2f, 0.9f)
         // ঐচ্ছিক ফ্রেম/লোগো ছবি (লেখা ছাড়া), টেক্সট বক্সের সাথে নিচে বসে
         val fr = listOfNotNull(wide, square).minByOrNull { abs(ln((it.imgW.toFloat() / it.imgH) / (w.toFloat() / h))) }
-        return if (fr != null) Variant(fr.imagePath, fr.imgW, fr.imgH, 0f, top, 1f, bottomEdge, HeadingAnim.FADE, tb.textColor, tb.align, false, tb = tb)
-        else Variant("", 1, 1, 0f, top, 1f, bottomEdge, HeadingAnim.FADE, tb.textColor, tb.align, false, tb = tb)
+        return if (fr != null) Variant(fr.imagePath, fr.imgW, fr.imgH, 0f, top, 1f, bottomEdge, tb.anim, tb.textColor, tb.align, false, tb = tb)
+        else Variant("", 1, 1, 0f, top, 1f, bottomEdge, tb.anim, tb.textColor, tb.align, false, tb = tb)
     }
     val target = w.toFloat() / h
     return listOfNotNull(wide, square).minByOrNull { abs(ln((it.imgW.toFloat() / it.imgH) / target)) }
@@ -227,6 +235,18 @@ class PresetStore(private val ctx: Context) {
     }
 
     /** আউট্রো ভিডিও অ্যাপের ভেতরে কপি করে রাখে (মূল ফাইল সরে গেলেও কাজ করবে)। (পথ, নাম, সময়µs) */
+    /** নিজের ফন্ট (.ttf/.otf) নেয়; ঠিকমতো লোড না হলে null */
+    fun importFont(uri: Uri): String? {
+        val f = File(dir, "font_${UUID.randomUUID().toString().take(8)}.ttf")
+        val ok = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { o -> i.copyTo(o) }; true } ?: false
+        }.getOrDefault(false)
+        if (!ok) { f.delete(); return null }
+        val tf = runCatching { android.graphics.Typeface.Builder(f).build() }.getOrNull()
+        if (tf == null) { f.delete(); return null }
+        return f.path
+    }
+
     fun importOutro(uri: Uri): Triple<String, String, Long>? {
         val f = File(dir, "outro_${UUID.randomUUID().toString().take(8)}.mp4")
         val ok = runCatching {
@@ -294,6 +314,8 @@ class PresetStore(private val ctx: Context) {
                 put("bg", t.bgColor); put("alpha", t.bgAlpha.toDouble()); put("fg", t.textColor)
                 put("size", t.sizeMul.toDouble()); put("width", t.widthMul.toDouble())
                 put("shift", t.bottomShift.toDouble()); put("align", t.align); put("bold", t.bold)
+                put("font", t.font); t.fontPath?.let { put("fpath", it) }; put("multi", t.multiColor)
+                put("anim", t.anim.name); put("ox", t.offX.toDouble())
             })
         }
         p.outroPath?.let { put("outroPath", it); put("outroName", p.outroName); put("outroDurUs", p.outroDurUs) }
@@ -305,6 +327,10 @@ class PresetStore(private val ctx: Context) {
                 t.optInt("bg", 0xFF000000.toInt()), t.optDouble("alpha", 0.85).toFloat(), t.optInt("fg", 0xFFFFFFFF.toInt()),
                 t.optDouble("size", 1.0).toFloat(), t.optDouble("width", 1.0).toFloat(),
                 t.optDouble("shift", 0.0).toFloat(), t.optInt("align", ALIGN_LEFT), t.optBoolean("bold", false),
+                t.optInt("font", 0), t.optString("fpath", "").takeIf { it.isNotEmpty() && File(it).exists() },
+                t.optBoolean("multi", false),
+                runCatching { HeadingAnim.valueOf(t.optString("anim", "FADE")) }.getOrDefault(HeadingAnim.FADE),
+                t.optDouble("ox", 0.0).toFloat(),
             )
         }
         var wide = o.optJSONObject("wide")?.let { vFromJson(it) }

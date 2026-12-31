@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -257,7 +258,7 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                     Switch(checked = hasBox, onCheckedChange = { hasBox = it })
                 }
                 if (hasBox) {
-                    TextBoxEditor(tb) { tb = it }
+                    TextBoxEditor(vm, tb) { tb = it }
                     Text("টেক্সট বক্সের ফ্রেম / লোগো (ঐচ্ছিক)", fontWeight = FontWeight.Bold)
                     Text(
                         "লেখা ছাড়া একটা PNG ফ্রেম বা লোগো দিন (যেমন শুধু লোগোর লাইন)। এটা ভিডিওর নিচে পুরো সময় থাকবে, হেডিং টেক্সট বক্স আলাদা বসবে। বক্স ফ্রেমের ওপরে তুলতে ওপরের \"নিচ থেকে উচ্চতা\" স্লাইডার বাড়ান। এটা মেইন ফ্রেম থেকে সম্পূর্ণ আলাদা।",
@@ -269,9 +270,9 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                     }
                     key(tab, "box") {
                         if (tab == 0) {
-                            VariantEditor(vm, if (boxWide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", boxWide, onRemove = { boxWide?.let { vm.store.discardImage(it) }; boxWide = null }) { boxWide = it }
+                            VariantEditor(vm, true, if (boxWide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", boxWide, onRemove = { boxWide?.let { vm.store.discardImage(it) }; boxWide = null }) { boxWide = it }
                         } else {
-                            VariantEditor(vm, if (boxSquare == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", boxSquare, onRemove = { boxSquare?.let { vm.store.discardImage(it) }; boxSquare = null }) { boxSquare = it }
+                            VariantEditor(vm, true, if (boxSquare == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", boxSquare, onRemove = { boxSquare?.let { vm.store.discardImage(it) }; boxSquare = null }) { boxSquare = it }
                         }
                     }
                 }
@@ -348,6 +349,7 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
 @Composable
 private fun VariantEditor(
     vm: MainViewModel,
+    simple: Boolean = false,
     pickLabel: String,
     value: Variant?,
     onRemove: () -> Unit,
@@ -390,6 +392,19 @@ private fun VariantEditor(
         val d = value
         if (d != null) {
             TextButton(onClick = onRemove) { Text("এই সাইজের ছবি সরান", color = Accent) }
+            if (simple) {
+                val thumb by produceState<Bitmap?>(null, d.imagePath) {
+                    value = withContext(Dispatchers.IO) {
+                        val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = max(1, d.imgW / 900) }
+                        android.graphics.BitmapFactory.decodeFile(d.imagePath, o)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().aspectRatio(d.imgW.toFloat() / d.imgH).background(Color(0xFF4A4A4A))) {
+                    thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
+                }
+                Text("এই ছবি ভিডিওর নিচে ফ্রেম হিসেবে বসবে। এতে হেডিংয়ের লেখার ঘর লাগে না, লেখা টেক্সট বক্স থেকে আসবে।", color = Color.Gray, fontSize = 12.sp)
+                return@Column
+            }
             Text("হেডিং বক্সের কোণা বা পাশের সাদা হ্যান্ডেল টেনে সাইজ ঠিক করুন, ভেতরে টেনে সরান", color = Color.Gray)
 
             val renderW = 960
@@ -782,56 +797,137 @@ fun ImportScreen(vm: MainViewModel, onBack: () -> Unit, onEdit: () -> Unit) {
 }
 
 
-/** টেক্সট বক্স হেডিংয়ের সেটিং + ১৬:৯ ও ৯:১৬ নমুনা প্রিভিউ */
+/** টেক্সট বক্স হেডিংয়ের সেটিং + টেনে সরানো/ছোট-বড় করার নমুনা প্রিভিউ */
 @UnstableApi
 @Composable
-private fun TextBoxEditor(tb: TextBoxStyle, onChange: (TextBoxStyle) -> Unit) {
+private fun TextBoxEditor(vm: MainViewModel, tb: TextBoxStyle, onChange: (TextBoxStyle) -> Unit) {
     val ctx = LocalContext.current
-    fun sample(w: Int, h: Int): Bitmap {
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val scope = rememberCoroutineScope()
+    var aspect by remember { mutableIntStateOf(0) } // ০ = ১৬:৯, ১ = ৯:১৬, ২ = ১:১
+    var tUs by remember { mutableLongStateOf(3_000_000L) }
+    var playing by remember { mutableStateOf(false) }
+    var fontErr by remember { mutableStateOf(false) }
+    val tbNow by rememberUpdatedState(tb)
+    val (pw, ph) = when (aspect) { 0 -> 640 to 360; 1 -> 360 to 640; else -> 480 to 480 }
+    val sampleText = "কাশ্মির, মনিপুর, খালিস্তান\nভারত হবে খান খান\nআজকের বিশেষ খবর"
+    val bmp = remember(tb, aspect, tUs) {
+        val out = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(out)
         c.drawColor(0xFF4A5560.toInt())
         val pr = Preset("tmp", "", null, null, 0L, textBox = tb)
-        val v = pr.variantFor(w, h)!!
-        val ov = HeadingOverlay(ctx, w, h, listOf(Segment(0, 6_000_000, "কাশ্মির, মনিপুর, খালিস্তান ভারত হবে খান খান")), v)
-        c.drawBitmap(ov.getBitmap(3_000_000L), 0f, 0f, null)
-        return out
+        val v = pr.variantFor(pw, ph)!!
+        val ov = HeadingOverlay(ctx, pw, ph, listOf(Segment(0, 6_000_000, sampleText.replace("\n", " "))), v)
+        c.drawBitmap(ov.getBitmap(tUs), 0f, 0f, null)
+        out
     }
-    val wideBmp = remember(tb) { sample(640, 360) }
-    val tallBmp = remember(tb) { sample(360, 640) }
-    Text("১৬:৯ ও ৯:১৬ নমুনা (সাইজ নিজে মানিয়ে নেয়; ১৬:৯ এ ছোট ও কম চওড়া)", color = Color.Gray, fontSize = 12.sp)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(wideBmp.asImageBitmap(), null, Modifier.weight(1.6f))
-        Image(tallBmp.asImageBitmap(), null, Modifier.weight(0.9f))
+    LaunchedEffect(playing) {
+        if (playing) {
+            val start = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                tUs = ((now - start) / 1000L) % 6_000_000L
+            }
+        } else tUs = 3_000_000L
+    }
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val path = withContext(Dispatchers.IO) { vm.store.importFont(uri) }
+            if (path == null) fontErr = true else { fontErr = false; onChange(tbNow.copy(font = 3, fontPath = path)) }
+        }
+    }
+    Text("প্রিভিউ: আঙুলে টেনে বক্স সরান, দুই আঙুলে চিমটি দিয়ে ছোট-বড় করুন", color = Color.Gray, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = aspect == 0, onClick = { aspect = 0 }, label = { Text("১৬:৯") })
+        FilterChip(selected = aspect == 1, onClick = { aspect = 1 }, label = { Text("৯:১৬") })
+        FilterChip(selected = aspect == 2, onClick = { aspect = 2 }, label = { Text("১:১") })
+    }
+    var boxPx by remember { mutableStateOf(IntSize.Zero) }
+    Image(
+        bmp.asImageBitmap(), null,
+        Modifier
+            .fillMaxWidth(if (aspect == 1) 0.6f else 1f)
+            .aspectRatio(pw.toFloat() / ph)
+            .onSizeChanged { boxPx = it }
+            .pointerInput(aspect) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val c = tbNow
+                    val w = boxPx.width.coerceAtLeast(1)
+                    val h = boxPx.height.coerceAtLeast(1)
+                    onChange(
+                        c.copy(
+                            offX = (c.offX + pan.x / w).coerceIn(-0.5f, 0.5f),
+                            bottomShift = (c.bottomShift - pan.y / h).coerceIn(-0.1f, 0.8f),
+                            sizeMul = (c.sizeMul * zoom).coerceIn(0.4f, 2.2f),
+                            widthMul = (c.widthMul * zoom).coerceIn(0.4f, 1.6f),
+                        ),
+                    )
+                }
+            },
+    )
+    OutlinedButton(onClick = { playing = !playing }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (playing) "■ থামান" else "▶ অ্যানিমেশন দেখুন")
     }
     Text("লেখার সাইজ ${(tb.sizeMul * 100).toInt().bn()}%", fontSize = 13.sp)
-    Slider(value = tb.sizeMul, onValueChange = { onChange(tb.copy(sizeMul = it)) }, valueRange = 0.5f..1.6f)
+    Slider(value = tb.sizeMul, onValueChange = { onChange(tb.copy(sizeMul = it)) }, valueRange = 0.4f..2.2f)
     Text("বক্সের সর্বোচ্চ চওড়া ${(tb.widthMul * 100).toInt().bn()}%", fontSize = 13.sp)
-    Slider(value = tb.widthMul, onValueChange = { onChange(tb.copy(widthMul = it)) }, valueRange = 0.5f..1.4f)
-    Text("বক্স স্বচ্ছতা: ${(tb.bgAlpha * 100).toInt().bn()}% গাঢ়", fontSize = 13.sp)
-    Slider(value = tb.bgAlpha, onValueChange = { onChange(tb.copy(bgAlpha = it)) }, valueRange = 0.2f..1f)
-    Text("নিচ থেকে উচ্চতা (সব সাইজে)", fontSize = 13.sp)
-    Slider(value = tb.bottomShift, onValueChange = { onChange(tb.copy(bottomShift = it)) }, valueRange = -0.06f..0.4f)
+    Slider(value = tb.widthMul, onValueChange = { onChange(tb.copy(widthMul = it)) }, valueRange = 0.4f..1.6f)
+    Text("নিচ থেকে উচ্চতা", fontSize = 13.sp)
+    Slider(value = tb.bottomShift, onValueChange = { onChange(tb.copy(bottomShift = it)) }, valueRange = -0.1f..0.8f)
+    Text("ডানে-বামে সরানো", fontSize = 13.sp)
+    Slider(value = tb.offX, onValueChange = { onChange(tb.copy(offX = it)) }, valueRange = -0.5f..0.5f)
+    TextButton(onClick = { onChange(tb.copy(offX = 0f, bottomShift = 0f, sizeMul = 1f, widthMul = 1f)) }) { Text("পজিশন ও সাইজ রিসেট") }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("লাইন অনুযায়ী রং")
+            Text("১ম লাইন কালো, ২য় লাল (সাদা লেখা), ৩য় সাদা (কালো লেখা)", color = Color.Gray, fontSize = 11.sp)
+        }
+        Switch(checked = tb.multiColor, onCheckedChange = { onChange(tb.copy(multiColor = it)) })
+    }
+    if (!tb.multiColor) {
+        Text("বক্স স্বচ্ছতা: ${(tb.bgAlpha * 100).toInt().bn()}% গাঢ়", fontSize = 13.sp)
+        Slider(value = tb.bgAlpha, onValueChange = { onChange(tb.copy(bgAlpha = it)) }, valueRange = 0.2f..1f)
+        Text("বক্সের রং", fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("কালো" to 0xFF000000.toInt(), "গাঢ় নীল" to 0xFF0B2545.toInt(), "লাল" to 0xFFB71C1C.toInt(), "সাদা" to 0xFFFFFFFF.toInt())) { (l, col) ->
+                FilterChip(selected = tb.bgColor == col, onClick = { onChange(tb.copy(bgColor = col)) }, label = { Text(l) })
+            }
+        }
+        Text("লেখার রং", fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(colorChoices) { (l, col) ->
+                FilterChip(selected = tb.textColor == col, onClick = { onChange(tb.copy(textColor = col)) }, label = { Text(l) })
+            }
+        }
+    }
+
+    Text("অ্যানিমেশন", fontWeight = FontWeight.Bold)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(HeadingAnim.values().toList()) { a ->
+            FilterChip(
+                selected = tb.anim == a, onClick = { onChange(tb.copy(anim = a)) },
+                label = { Text(if (a == HeadingAnim.SLIDE_LEFT) "বাম থেকে ঢুকে বামে যাবে" else a.label) },
+            )
+        }
+    }
+
+    Text("ফন্ট", fontWeight = FontWeight.Bold)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(listOf(1 to "হিন্দ সিলিগুড়ি বোল্ড", 2 to "নোটো সেরিফ ব্ল্যাক", 0 to "ফোনের সাধারণ")) { (id, l) ->
+            FilterChip(selected = tb.font == id, onClick = { onChange(tb.copy(font = id)) }, label = { Text(l) })
+        }
+        if (tb.fontPath != null) item {
+            FilterChip(selected = tb.font == 3, onClick = { onChange(tb.copy(font = 3)) }, label = { Text("আমার ফন্ট") })
+        }
+    }
+    OutlinedButton(onClick = { pickFont.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+        Text("🔤 নিজের ফন্ট ফাইল দিন (.ttf / .otf, যেমন রূপসী বাংলা)")
+    }
+    if (fontErr) Text("এই ফাইলটা ফন্ট হিসেবে নেওয়া যায়নি", color = Accent, fontSize = 12.sp)
     Text("বক্সের জায়গা / লেখার এলাইন", fontWeight = FontWeight.Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = tb.align == ALIGN_LEFT, onClick = { onChange(tb.copy(align = ALIGN_LEFT)) }, label = { Text("বাম") })
         FilterChip(selected = tb.align == ALIGN_CENTER, onClick = { onChange(tb.copy(align = ALIGN_CENTER)) }, label = { Text("মাঝখানে") })
         FilterChip(selected = tb.align == ALIGN_RIGHT, onClick = { onChange(tb.copy(align = ALIGN_RIGHT)) }, label = { Text("ডান") })
-    }
-    Text("বক্সের রং", fontWeight = FontWeight.Bold)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(listOf("কালো" to 0xFF000000.toInt(), "গাঢ় নীল" to 0xFF0B2545.toInt(), "লাল" to 0xFFB71C1C.toInt(), "সাদা" to 0xFFFFFFFF.toInt())) { (l, col) ->
-            FilterChip(selected = tb.bgColor == col, onClick = { onChange(tb.copy(bgColor = col)) }, label = { Text(l) })
-        }
-    }
-    Text("লেখার রং", fontWeight = FontWeight.Bold)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(colorChoices) { (l, col) ->
-            FilterChip(selected = tb.textColor == col, onClick = { onChange(tb.copy(textColor = col)) }, label = { Text(l) })
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("লেখা মোটা", Modifier.weight(1f))
-        Switch(checked = tb.bold, onCheckedChange = { onChange(tb.copy(bold = it)) })
     }
 }

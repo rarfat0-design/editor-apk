@@ -259,55 +259,25 @@ class HeadingOverlay(
     }
 
     // ---------- টেক্সট বক্স স্টাইল ----------
-    private val tbPaintCache = HashMap<String, StaticLayout>()
+    private val tbLayoutCache = HashMap<String, StaticLayout>()
+    private val appCtx = ctx.applicationContext
 
-    private fun drawTextBox(c: Canvas, tb: TextBoxStyle, seg: Segment?, rel: Long) {
-        if (seg == null || seg.text.isBlank()) return
-        val len = seg.endUs - seg.startUs
-        val p = clamp01(rel.toFloat() / introDur(seg.text.length, len).coerceAtLeast(1))
-        val o = clamp01((len - rel).toFloat() / outroDur(len).coerceAtLeast(1))
-        val alpha = min(easeOut(p), o)
-        if (alpha <= 0.01f) return
-        var size = tbSize(w, h, tb)
-        val maxW = tbMaxW(w, h, tb)
-        var padX = size * 0.55f
-        var padY = size * 0.38f
-        var layout = tbLayout(seg.text, size, (maxW - 2 * padX).toInt().coerceAtLeast(10), tb)
-        // বেশি লম্বা লেখায় বক্স ফ্রেমের ৪০% এর বেশি হলে লেখা ছোট করি
-        var guard = 0
-        while (layout.height + 2 * padY > h * 0.4f && size > 14f && guard++ < 12) {
-            size *= 0.92f; padX = size * 0.55f; padY = size * 0.38f
-            layout = tbLayout(seg.text, size, (maxW - 2 * padX).toInt().coerceAtLeast(10), tb)
-        }
-        var widest = 0f
-        for (i in 0 until layout.lineCount) widest = max(widest, layout.getLineRight(i) - layout.getLineLeft(i))
-        val bw = min(maxW, widest + 2 * padX)
-        val bh = layout.height + 2 * padY
-        val margin = w * (if (w > h * 1.2f) 0.04f else 0.047f)
-        val left = when (preset.align) {
-            ALIGN_CENTER -> (w - bw) / 2f
-            ALIGN_RIGHT -> w - margin - bw
-            else -> margin
-        } + preset.offX * w
-        val bottom = h * (1f - tbBottomFrac(w, h) - tb.bottomShift) + preset.offY * h
-        val top = bottom - bh
-        val save = if (alpha < 0.999f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (alpha * 255).toInt()) else c.save()
-        val bg = Paint().apply {
-            color = tb.bgColor
-            this.alpha = (tb.bgAlpha.coerceIn(0f, 1f) * 255).toInt()
-        }
-        c.drawRect(left, top, left + bw, bottom, bg)
-        c.translate(left + padX, top + padY)
-        layout.draw(c)
-        c.restoreToCount(save)
+    private val tbTypeface: Typeface by lazy {
+        val tb = preset.tb
+        when (tb?.font) {
+            1 -> ResourcesCompat.getFont(appCtx, R.font.hindsiliguri_bold)
+            2 -> ResourcesCompat.getFont(appCtx, R.font.notoserifbengali_black)
+            3 -> tb.fontPath?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+            else -> null
+        } ?: if (tb?.bold == true) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
-    private fun tbLayout(text: String, size: Float, width: Int, tb: TextBoxStyle): StaticLayout {
-        val key = "$size|$width|$text"
-        tbPaintCache[key]?.let { return it }
+    private fun tbLayout(text: String, size: Float, width: Int, color: Int): StaticLayout {
+        val key = "$size|$width|$color|$text"
+        tbLayoutCache[key]?.let { return it }
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = if (tb.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            color = tb.textColor
+            typeface = tbTypeface
+            this.color = color
             textSize = size
         }
         val l = StaticLayout.Builder.obtain(text, 0, text.length, tp, width)
@@ -321,8 +291,114 @@ class HeadingOverlay(
             .setLineSpacing(0f, 1.18f)
             .setIncludePad(false)
             .build()
-        if (tbPaintCache.size > 40) tbPaintCache.clear()
-        tbPaintCache[key] = l
+        if (tbLayoutCache.size > 60) tbLayoutCache.clear()
+        tbLayoutCache[key] = l
         return l
+    }
+
+    private fun drawTextBox(c: Canvas, tb: TextBoxStyle, seg: Segment?, rel: Long) {
+        if (seg == null || seg.text.isBlank()) return
+        val text = seg.text
+        val len = seg.endUs - seg.startUs
+        val p = clamp01(rel.toFloat() / introDur(text.length, len).coerceAtLeast(1))
+        val o = clamp01((len - rel).toFloat() / outroDur(len).coerceAtLeast(1))
+        var size = tbSize(w, h, tb)
+        val maxW = tbMaxW(w, h, tb)
+        var padX = size * 0.55f
+        var padY = size * 0.38f
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        val mainColor = if (tb.multiColor) white else tb.textColor
+        var layout = tbLayout(text, size, (maxW - 2 * padX).toInt().coerceAtLeast(10), mainColor)
+        var guard = 0
+        while (layout.height + 2 * padY > h * 0.4f && size > 14f && guard++ < 12) {
+            size *= 0.92f; padX = size * 0.55f; padY = size * 0.38f
+            layout = tbLayout(text, size, (maxW - 2 * padX).toInt().coerceAtLeast(10), mainColor)
+        }
+        var widest = 0f
+        for (i in 0 until layout.lineCount) widest = max(widest, layout.getLineRight(i) - layout.getLineLeft(i))
+        // বক্সের চওড়ায় লেখা মাপমতো করে আবার সাজাই, যাতে মাঝখানে/ডানে এলাইন ঠিক থাকে
+        val tightW = kotlin.math.ceil(widest.toDouble()).toInt() + 2
+        layout = tbLayout(text, size, tightW, mainColor)
+        val layoutDark = tbLayout(text, size, tightW, black)
+        val bw = min(maxW, widest + 2 * padX)
+        val bh = layout.height + 2 * padY
+        val margin = w * (if (w > h * 1.2f) 0.04f else 0.047f)
+        val left = when (preset.align) {
+            ALIGN_CENTER -> (w - bw) / 2f
+            ALIGN_RIGHT -> w - margin - bw
+            else -> margin
+        } + (preset.offX + tb.offX) * w
+        val bottom = h * (1f - tbBottomFrac(w, h) - tb.bottomShift) + preset.offY * h
+        val top = bottom - bh
+        val textX = left + padX
+        val textY = top + padY
+
+        // ---- অ্যানিমেশন ----
+        var alpha = 1f
+        val save = c.save()
+        when (tb.anim) {
+            HeadingAnim.SLIDE_LEFT -> {
+                val inOff = 1f - easeOut(p)
+                val outOff = (1f - o) * (1f - o)
+                c.translate(-(left + bw + 8f) * (inOff + outOff), 0f)
+            }
+            HeadingAnim.SLIDE_UP -> {
+                c.translate(0f, (h - top) * 0.35f * (1f - easeOut(p)))
+                alpha = min(easeOut(p), o)
+            }
+            HeadingAnim.POP -> {
+                val s = 0.82f + 0.18f * easeOutBack(p)
+                c.scale(s, s, left + bw / 2f, bottom)
+                alpha = min(clamp01(p * 2f), o)
+            }
+            HeadingAnim.WIPE -> {
+                c.clipRect(0f, 0f, left + bw * easeOut(p) + 1f, h.toFloat())
+                alpha = o
+            }
+            HeadingAnim.TYPEWRITER -> alpha = o
+            else -> alpha = min(easeOut(p), o)
+        }
+        val layer = if (alpha < 0.999f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (alpha.coerceIn(0f, 1f) * 255).toInt()) else -1
+
+        val n = if (tb.anim == HeadingAnim.TYPEWRITER) (p * text.length).toInt() else Int.MAX_VALUE
+        // লাইনের ডান সীমা (টেক্সটের বাঁ থেকে); -১ = এখনো লুকানো
+        fun visRight(i: Int): Float {
+            val s = layout.getLineStart(i); val e = layout.getLineEnd(i)
+            return when {
+                n <= s -> -1f
+                n >= e -> layout.getLineRight(i)
+                else -> min(layout.getLineRight(i), layout.getPrimaryHorizontal(n))
+            }
+        }
+        val lines = layout.lineCount
+        val bg = Paint()
+        if (!tb.multiColor) {
+            bg.color = tb.bgColor
+            bg.alpha = (tb.bgAlpha.coerceIn(0f, 1f) * 255).toInt()
+            c.drawRect(left, top, left + bw, bottom, bg)
+        }
+        val bandBg = intArrayOf(0xFF000000.toInt(), 0xFFD32F2F.toInt(), 0xFFFFFFFF.toInt())
+        for (i in 0 until lines) {
+            val vr = visRight(i)
+            if (vr < 0f) continue
+            val y0 = textY + layout.getLineTop(i) - (if (i == 0) padY else 0f)
+            val y1 = textY + layout.getLineBottom(i) + (if (i == lines - 1) padY else 0f)
+            if (tb.multiColor) {
+                bg.color = bandBg[i % 3]
+                bg.alpha = 255
+                val full = layout.getLineRight(i)
+                val xr = if (vr >= full) full else vr
+                c.drawRect(textX + layout.getLineLeft(i) - padX, y0, textX + xr + padX, y1, bg)
+            }
+            val dark = tb.multiColor && i % 3 == 2
+            c.save()
+            c.clipRect(textX + layout.getLineLeft(i) - 2f, textY + layout.getLineTop(i), textX + vr + 2f, textY + layout.getLineBottom(i))
+            c.translate(textX, textY)
+            (if (dark) layoutDark else layout).draw(c)
+            c.restore()
+        }
+        if (layer >= 0) c.restoreToCount(layer)
+        c.restoreToCount(save)
     }
 }
