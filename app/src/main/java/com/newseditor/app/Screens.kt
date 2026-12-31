@@ -270,9 +270,9 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
                     }
                     key(tab, "box") {
                         if (tab == 0) {
-                            VariantEditor(vm, true, if (boxWide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", boxWide, onRemove = { boxWide?.let { vm.store.discardImage(it) }; boxWide = null }) { boxWide = it }
+                            VariantEditor(vm, if (boxWide == null) "১৬:৯ ফ্রেম (PNG) বাছুন" else "১৬:৯ ফ্রেম বদলান", boxWide, onRemove = { boxWide?.let { vm.store.discardImage(it) }; boxWide = null }, simple = true) { boxWide = it }
                         } else {
-                            VariantEditor(vm, true, if (boxSquare == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", boxSquare, onRemove = { boxSquare?.let { vm.store.discardImage(it) }; boxSquare = null }) { boxSquare = it }
+                            VariantEditor(vm, if (boxSquare == null) "১:১ ফ্রেম (PNG) বাছুন" else "১:১ ফ্রেম বদলান", boxSquare, onRemove = { boxSquare?.let { vm.store.discardImage(it) }; boxSquare = null }, simple = true) { boxSquare = it }
                         }
                     }
                 }
@@ -349,10 +349,10 @@ fun PresetEditorScreen(vm: MainViewModel, existing: Preset?, onClose: () -> Unit
 @Composable
 private fun VariantEditor(
     vm: MainViewModel,
-    simple: Boolean = false,
     pickLabel: String,
     value: Variant?,
     onRemove: () -> Unit,
+    simple: Boolean = false,
     onChange: (Variant) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -394,7 +394,7 @@ private fun VariantEditor(
             TextButton(onClick = onRemove) { Text("এই সাইজের ছবি সরান", color = Accent) }
             if (simple) {
                 val thumb by produceState<Bitmap?>(null, d.imagePath) {
-                    value = withContext(Dispatchers.IO) {
+                    this.value = withContext(Dispatchers.IO) {
                         val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = max(1, d.imgW / 900) }
                         android.graphics.BitmapFactory.decodeFile(d.imagePath, o)
                     }
