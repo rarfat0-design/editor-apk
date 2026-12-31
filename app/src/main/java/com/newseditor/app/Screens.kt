@@ -808,6 +808,9 @@ private fun TextBoxEditor(vm: MainViewModel, tb: TextBoxStyle, onChange: (TextBo
     var playing by remember { mutableStateOf(false) }
     var fontErr by remember { mutableStateOf(false) }
     val tbNow by rememberUpdatedState(tb)
+    val aspNow by rememberUpdatedState(aspect)
+    val g = tb.geo(aspect)
+    fun setGeo(ng: TbGeo) = onChange(tbNow.withGeo(aspNow, ng))
     val (pw, ph) = when (aspect) { 0 -> 640 to 360; 1 -> 360 to 640; else -> 480 to 480 }
     val sampleText = "কাশ্মির, মনিপুর, খালিস্তান\nভারত হবে খান খান\nআজকের বিশেষ খবর"
     val bmp = remember(tb, aspect, tUs) {
@@ -835,11 +838,11 @@ private fun TextBoxEditor(vm: MainViewModel, tb: TextBoxStyle, onChange: (TextBo
             if (path == null) fontErr = true else { fontErr = false; onChange(tbNow.copy(font = 3, fontPath = path)) }
         }
     }
-    Text("প্রিভিউ: আঙুলে টেনে বক্স সরান, দুই আঙুলে চিমটি দিয়ে ছোট-বড় করুন", color = Color.Gray, fontSize = 12.sp)
+    Text("প্রতিটা সাইজের পজিশন/সাইজ আলাদা। নিচে সাইজ বেছে তার প্রিভিউতে আঙুলে টেনে বক্স সরান, দুই আঙুলে চিমটি দিয়ে ছোট-বড় করুন। (৯:১৬ এর সেটিং ৪:৫ এও লাগে)", color = Color.Gray, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = aspect == 0, onClick = { aspect = 0 }, label = { Text("১৬:৯") })
-        FilterChip(selected = aspect == 1, onClick = { aspect = 1 }, label = { Text("৯:১৬") })
         FilterChip(selected = aspect == 2, onClick = { aspect = 2 }, label = { Text("১:১") })
+        FilterChip(selected = aspect == 1, onClick = { aspect = 1 }, label = { Text("৯:১৬") })
     }
     var boxPx by remember { mutableStateOf(IntSize.Zero) }
     Image(
@@ -850,10 +853,10 @@ private fun TextBoxEditor(vm: MainViewModel, tb: TextBoxStyle, onChange: (TextBo
             .onSizeChanged { boxPx = it }
             .pointerInput(aspect) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val c = tbNow
+                    val c = tbNow.geo(aspNow)
                     val w = boxPx.width.coerceAtLeast(1)
                     val h = boxPx.height.coerceAtLeast(1)
-                    onChange(
+                    setGeo(
                         c.copy(
                             offX = (c.offX + pan.x / w).coerceIn(-0.5f, 0.5f),
                             bottomShift = (c.bottomShift - pan.y / h).coerceIn(-0.1f, 0.8f),
@@ -867,15 +870,16 @@ private fun TextBoxEditor(vm: MainViewModel, tb: TextBoxStyle, onChange: (TextBo
     OutlinedButton(onClick = { playing = !playing }, modifier = Modifier.fillMaxWidth()) {
         Text(if (playing) "■ থামান" else "▶ অ্যানিমেশন দেখুন")
     }
-    Text("লেখার সাইজ ${(tb.sizeMul * 100).toInt().bn()}%", fontSize = 13.sp)
-    Slider(value = tb.sizeMul, onValueChange = { onChange(tb.copy(sizeMul = it)) }, valueRange = 0.4f..2.2f)
-    Text("বক্সের সর্বোচ্চ চওড়া ${(tb.widthMul * 100).toInt().bn()}%", fontSize = 13.sp)
-    Slider(value = tb.widthMul, onValueChange = { onChange(tb.copy(widthMul = it)) }, valueRange = 0.4f..1.6f)
-    Text("নিচ থেকে উচ্চতা", fontSize = 13.sp)
-    Slider(value = tb.bottomShift, onValueChange = { onChange(tb.copy(bottomShift = it)) }, valueRange = -0.1f..0.8f)
-    Text("ডানে-বামে সরানো", fontSize = 13.sp)
-    Slider(value = tb.offX, onValueChange = { onChange(tb.copy(offX = it)) }, valueRange = -0.5f..0.5f)
-    TextButton(onClick = { onChange(tb.copy(offX = 0f, bottomShift = 0f, sizeMul = 1f, widthMul = 1f)) }) { Text("পজিশন ও সাইজ রিসেট") }
+    val an = when (aspect) { 0 -> "১৬:৯"; 1 -> "৯:১৬"; else -> "১:১" }
+    Text("$an — লেখার সাইজ ${(g.sizeMul * 100).toInt().bn()}%", fontSize = 13.sp)
+    Slider(value = g.sizeMul, onValueChange = { setGeo(g.copy(sizeMul = it)) }, valueRange = 0.4f..2.2f)
+    Text("$an — বক্সের সর্বোচ্চ চওড়া ${(g.widthMul * 100).toInt().bn()}%", fontSize = 13.sp)
+    Slider(value = g.widthMul, onValueChange = { setGeo(g.copy(widthMul = it)) }, valueRange = 0.4f..1.6f)
+    Text("$an — নিচ থেকে উচ্চতা", fontSize = 13.sp)
+    Slider(value = g.bottomShift, onValueChange = { setGeo(g.copy(bottomShift = it)) }, valueRange = -0.1f..0.8f)
+    Text("$an — ডানে-বামে সরানো", fontSize = 13.sp)
+    Slider(value = g.offX, onValueChange = { setGeo(g.copy(offX = it)) }, valueRange = -0.5f..0.5f)
+    TextButton(onClick = { setGeo(TbGeo()) }) { Text("এই সাইজের পজিশন ও সাইজ রিসেট") }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

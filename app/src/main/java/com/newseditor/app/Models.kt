@@ -67,7 +67,29 @@ data class TextBoxStyle(
     val anim: HeadingAnim = HeadingAnim.FADE,
     /** ফ্রেমের চওড়ার ভগ্নাংশ হিসেবে ডানে/বামে সরানো */
     val offX: Float = 0f,
+    /** ১:১ ও ৯:১৬ (৪:৫) সাইজের আলাদা পজিশন/সাইজ সেটিং; null হলে ডিফল্ট। ১৬:৯ এর সেটিং ওপরের সরাসরি ফিল্ডে */
+    val sq: TbGeo? = null,
+    val pt: TbGeo? = null,
 )
+
+data class TbGeo(val sizeMul: Float = 1f, val widthMul: Float = 1f, val bottomShift: Float = 0f, val offX: Float = 0f)
+
+/** আসপেক্ট: ০ = ১৬:৯ (চওড়া), ১ = ৯:১৬/৪:৫ (লম্বা), ২ = ১:১ */
+fun TextBoxStyle.geo(a: Int): TbGeo = when (a) {
+    0 -> TbGeo(sizeMul, widthMul, bottomShift, offX)
+    1 -> pt ?: TbGeo()
+    else -> sq ?: TbGeo()
+}
+fun TextBoxStyle.withGeo(a: Int, g: TbGeo): TextBoxStyle = when (a) {
+    0 -> copy(sizeMul = g.sizeMul, widthMul = g.widthMul, bottomShift = g.bottomShift, offX = g.offX)
+    1 -> copy(pt = g)
+    else -> copy(sq = g)
+}
+/** এই ফ্রেম সাইজের জন্য কার্যকর সেটিং */
+fun TextBoxStyle.forAspect(w: Int, h: Int): TextBoxStyle {
+    val a = if (w > h * 1.2f) 0 else if (w >= h * 0.9f) 2 else 1
+    return withGeo(0, geo(a)).copy(sq = null, pt = null)
+}
 
 /** একটা প্রিসেটে ১৬:৯ আর ১:১ ছবির যেকোনো একটা বা দুইটাই থাকতে পারে */
 data class Preset(
@@ -97,7 +119,8 @@ fun Preset.expandStyles(): List<Preset> {
 
 /** টার্গেট সাইজের অনুপাতের সবচেয়ে কাছের ছবিটা বেছে নেয় */
 fun Preset.variantFor(w: Int, h: Int): Variant? {
-    textBox?.let { tb ->
+    textBox?.let { tb0 ->
+        val tb = tb0.forAspect(w, h)
         val bottomEdge = 1f - tbBottomFrac(w, h) - tb.bottomShift
         val top = (bottomEdge - 3.5f * tbSize(w, h, tb) / h).coerceIn(0.2f, 0.9f)
         // ঐচ্ছিক ফ্রেম/লোগো ছবি (লেখা ছাড়া), টেক্সট বক্সের সাথে নিচে বসে
@@ -316,10 +339,18 @@ class PresetStore(private val ctx: Context) {
                 put("shift", t.bottomShift.toDouble()); put("align", t.align); put("bold", t.bold)
                 put("font", t.font); t.fontPath?.let { put("fpath", it) }; put("multi", t.multiColor)
                 put("anim", t.anim.name); put("ox", t.offX.toDouble())
+                t.sq?.let { put("sqGeo", geoJson(it)) }; t.pt?.let { put("ptGeo", geoJson(it)) }
             })
         }
         p.outroPath?.let { put("outroPath", it); put("outroName", p.outroName); put("outroDurUs", p.outroDurUs) }
     }
+
+    private fun geoJson(g: TbGeo) = JSONObject().apply {
+        put("s", g.sizeMul.toDouble()); put("w", g.widthMul.toDouble()); put("b", g.bottomShift.toDouble()); put("x", g.offX.toDouble())
+    }
+    private fun geoFrom(o: JSONObject) = TbGeo(
+        o.optDouble("s", 1.0).toFloat(), o.optDouble("w", 1.0).toFloat(), o.optDouble("b", 0.0).toFloat(), o.optDouble("x", 0.0).toFloat(),
+    )
 
     private fun fromJson(o: JSONObject): Preset {
         val tb = o.optJSONObject("tb")?.let { t ->
@@ -331,6 +362,7 @@ class PresetStore(private val ctx: Context) {
                 t.optBoolean("multi", false),
                 runCatching { HeadingAnim.valueOf(t.optString("anim", "FADE")) }.getOrDefault(HeadingAnim.FADE),
                 t.optDouble("ox", 0.0).toFloat(),
+                t.optJSONObject("sqGeo")?.let { geoFrom(it) }, t.optJSONObject("ptGeo")?.let { geoFrom(it) },
             )
         }
         var wide = o.optJSONObject("wide")?.let { vFromJson(it) }
